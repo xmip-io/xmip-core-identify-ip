@@ -4,7 +4,7 @@
 //!
 //! The commonest allow-list there is, and spoofable on most networks, which
 //! is why the mechanism identifies and never authenticates
-//! ([`xcore::mechanism::ip`]). The transport puts the socket peer on the
+//! ([`mechanism`]). The transport puts the socket peer on the
 //! arrival as [`context::property::PEER_ADDRESS`] — `192.0.2.10:4711`, `[2001:db8::1]:443` or a
 //! bare address — and this presents the address without its port, passed.
 //!
@@ -38,6 +38,21 @@ use context::property::PEER_ADDRESS;
 use identify::{IdentifyError, Presented, StreamArrival, TransportIdentifier};
 use net::Network;
 use xcore::{Arriving, Mechanism};
+
+/// The mechanism this module implements, declared here.
+///
+/// The peer address: spoofable on most networks and still the commonest
+/// allow-list there is.
+#[must_use]
+pub fn mechanism() -> Mechanism {
+    Mechanism::declare(
+        env!("CARGO_PKG_NAME"),
+        "ip",
+        xcore::IdentityClass::SharedSecret,
+        xcore::Layer::Transport,
+        xcore::Assurance::Identifies,
+    )
+}
 
 /// Reads the peer address, through a trusted proxy where there is one.
 #[derive(Clone, Debug, Default)]
@@ -79,7 +94,7 @@ impl IpIdentifier {
 
 impl TransportIdentifier for IpIdentifier {
     fn mechanism(&self) -> Mechanism {
-        xcore::mechanism::ip()
+        crate::mechanism()
     }
 
     fn identify(&self, arrival: &StreamArrival<'_>) -> Result<Option<Presented>, IdentifyError> {
