@@ -112,6 +112,11 @@ pub fn x_forwarded_for(value: &str) -> Result<Vec<IpAddr>, IdentifyError> {
         .collect()
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the address parser's refusal quotes the hop, which this refusal quotes beside \
+              the header that named it"
+)]
 fn hop_address(hop: &str, header: &str) -> Result<IpAddr, IdentifyError> {
     net::address::parse(hop).map_err(|_| {
         IdentifyError::new(format!(
@@ -185,7 +190,8 @@ mod tests {
         let ours = |hop: IpAddr| hop.to_string().starts_with("10.");
 
         assert_eq!(client(&chain, ours), Some(address("1.2.3.4")));
-        assert_eq!(client(&chain[1..], ours), Some(address("10.0.0.1")));
+        let behind = chain.get(1..).expect("the chain should have a second hop");
+        assert_eq!(client(behind, ours), Some(address("10.0.0.1")));
         assert_eq!(client(&[], ours), None);
     }
 }

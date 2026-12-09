@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// A Party's bytes and text are read here: every offset, length and index is
+// checked and refused when it does not fit, never wrapped or a panic.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Identify by ip: the peer address is the claim.
 //!
@@ -94,7 +97,7 @@ impl IpIdentifier {
 
 impl TransportIdentifier for IpIdentifier {
     fn mechanism(&self) -> Mechanism {
-        crate::mechanism()
+        mechanism()
     }
 
     fn identify(&self, arrival: &StreamArrival<'_>) -> Result<Option<Presented>, IdentifyError> {
@@ -162,7 +165,7 @@ mod tests {
             .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "x-forwarded-for");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("x-forwarded-for"));
 
         // And the other way round: a proxy that writes Forwarded does not
         // make an X-Forwarded-For the client wrote the claim.
@@ -179,7 +182,7 @@ mod tests {
             .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "forwarded");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("forwarded"));
 
         // Only the header it does not write: the peer itself is the claim.
         let alone = facts(&[
@@ -267,7 +270,7 @@ mod tests {
             .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "x-forwarded-for");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("x-forwarded-for"));
     }
 
     #[test]
