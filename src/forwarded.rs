@@ -157,10 +157,7 @@ mod tests {
             chain(&arrival, Tells::Forwarded).expect("read"),
             Some(vec![address("192.0.2.60")])
         );
-        assert_eq!(
-            chain(&bare, Tells::Forwarded).expect("read"),
-            None
-        );
+        assert_eq!(chain(&bare, Tells::Forwarded).expect("read"), None);
     }
 
     #[test]

@@ -209,7 +209,10 @@ mod tests {
             .expect("a claim");
 
         assert_eq!(claim.value, "172.16.0.9");
-        assert!(claim.evidence.is_empty());
+        assert!(
+            claim.evidence.is_empty(),
+            "no header read, nothing to explain"
+        );
     }
 
     #[test]
