@@ -136,11 +136,11 @@ mod tests {
     fn behind_proxies() -> IpIdentifier {
         IpIdentifier::new()
             .trusting(
-                Network::parse("10.0.0.0/8").expect("a prefix"),
+                Network::parse("10.0.0.0/8").expect("the prefix should parse"),
                 ForwardedHeader::Forwarded,
             )
             .trusting(
-                Network::parse("2001:db8::1").expect("an address"),
+                Network::parse("2001:db8::1").expect("the address should parse"),
                 ForwardedHeader::XForwardedFor,
             )
     }
@@ -158,8 +158,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
         assert_eq!(claim.evidence[1].1, "x-forwarded-for");
@@ -175,8 +175,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
         assert_eq!(claim.evidence[1].1, "forwarded");
@@ -190,8 +190,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "10.1.2.3");
     }
@@ -203,8 +203,8 @@ mod tests {
 
         let claim = IpIdentifier::new()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "192.0.2.10");
         assert_eq!(claim.mechanism.name(), "ip");
@@ -221,8 +221,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
         assert_eq!(
@@ -242,8 +242,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "203.0.113.9");
     }
@@ -263,8 +263,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
         assert_eq!(claim.evidence[1].1, "x-forwarded-for");
@@ -277,7 +277,7 @@ mod tests {
         assert!(
             IpIdentifier::new()
                 .identify(&arrival)
-                .expect("read")
+                .expect("the arrival should be read")
                 .is_none()
         );
     }
@@ -289,7 +289,7 @@ mod tests {
 
         let failure = IpIdentifier::new()
             .identify(&arrival)
-            .expect_err("not an address");
+            .expect_err("a peer that is not an address should be refused");
 
         assert_eq!(
             failure.to_string(),
@@ -306,7 +306,7 @@ mod tests {
         assert!(
             IpIdentifier::new()
                 .identify(&arrival)
-                .expect("read")
+                .expect("the arrival should be read")
                 .is_none()
         );
     }

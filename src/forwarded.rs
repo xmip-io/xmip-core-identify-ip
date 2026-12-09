@@ -126,7 +126,7 @@ mod tests {
     use xcore::Arriving;
 
     fn address(text: &str) -> IpAddr {
-        text.parse().expect("an address")
+        text.parse().expect("the text should be an address")
     }
 
     #[test]
@@ -134,7 +134,7 @@ mod tests {
         let chain = forwarded_for(
             "for=192.0.2.60;proto=http;by=203.0.113.43, FOR=\"[2001:db8:cafe::17]:4711\"",
         )
-        .expect("read");
+        .expect("the header should be read");
 
         assert_eq!(
             chain,
@@ -144,7 +144,8 @@ mod tests {
 
     #[test]
     fn an_obfuscated_hop_cannot_name_a_client() {
-        let failure = forwarded_for("for=_hidden, for=192.0.2.60").expect_err("not an address");
+        let failure = forwarded_for("for=_hidden, for=192.0.2.60")
+            .expect_err("an obfuscated hop should be refused");
 
         assert_eq!(
             failure.to_string(),
@@ -165,15 +166,15 @@ mod tests {
         let bare = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &[]);
 
         assert_eq!(
-            chain(&arrival, ForwardedHeader::XForwardedFor).expect("read"),
+            chain(&arrival, ForwardedHeader::XForwardedFor).expect("the header should be read"),
             Some(vec![address("198.51.100.17")])
         );
         assert_eq!(
-            chain(&arrival, ForwardedHeader::Forwarded).expect("read"),
+            chain(&arrival, ForwardedHeader::Forwarded).expect("the header should be read"),
             Some(vec![address("192.0.2.60")])
         );
         assert_eq!(
-            chain(&bare, ForwardedHeader::Forwarded).expect("read"),
+            chain(&bare, ForwardedHeader::Forwarded).expect("the header should be read"),
             None
         );
     }
