@@ -17,36 +17,25 @@ use std::net::IpAddr;
 
 use context::property::{HTTP_FORWARDED, HTTP_X_FORWARDED_FOR};
 use identify::{IdentifyError, StreamArrival};
+use net::Tells;
 
-/// The header a trusted proxy writes the chain into.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ForwardedHeader {
-    /// `Forwarded`, RFC 7239.
-    Forwarded,
-    /// `X-Forwarded-For`.
-    XForwardedFor,
-}
+/// How a header's value is read into its hops.
+type Hops = fn(&str) -> Result<Vec<IpAddr>, IdentifyError>;
 
-impl ForwardedHeader {
-    /// The name the evidence gives it: `forwarded`, `x-forwarded-for`.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Forwarded => "forwarded",
-            Self::XForwardedFor => "x-forwarded-for",
-        }
-    }
-
-    const fn property(self) -> &'static str {
-        match self {
-            Self::Forwarded => HTTP_FORWARDED,
-            Self::XForwardedFor => HTTP_X_FORWARDED_FOR,
-        }
+/// The arrival's property a proxy telling by `tells` writes the chain into,
+/// and how it is read; `None` for a way of telling that is no header (the
+/// PROXY protocol, read by the transport as it accepts).
+fn header(tells: Tells) -> Option<(&'static str, Hops)> {
+    match tells {
+        Tells::Forwarded => Some((HTTP_FORWARDED, forwarded_for)),
+        Tells::XForwardedFor => Some((HTTP_X_FORWARDED_FOR, x_forwarded_for)),
+        _ => None,
     }
 }
 
-/// The chain `header` carries on the arrival, client first; `None` where
-/// the arrival does not carry that header. The other header is not read.
+/// The chain on the arrival in the header a proxy telling by `tells`
+/// writes, client first; `None` where `tells` is no header or the arrival
+/// does not carry it. The other header is not read.
 ///
 /// # Errors
 ///
@@ -55,16 +44,12 @@ impl ForwardedHeader {
 /// client.
 pub fn chain(
     arrival: &StreamArrival<'_>,
-    header: ForwardedHeader,
+    tells: Tells,
 ) -> Result<Option<Vec<IpAddr>>, IdentifyError> {
-    let Some(value) = arrival.property(header.property()) else {
+    let Some((property, hops)) = header(tells) else {
         return Ok(None);
     };
-    match header {
-        ForwardedHeader::Forwarded => forwarded_for(value),
-        ForwardedHeader::XForwardedFor => x_forwarded_for(value),
-    }
-    .map(Some)
+    arrival.property(property).map(hops).transpose()
 }
 
 /// The client in a chain: the first hop from the proxy end that is not a
@@ -165,15 +150,15 @@ mod tests {
         let bare = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &[]);
 
         assert_eq!(
-            chain(&arrival, ForwardedHeader::XForwardedFor).expect("read"),
+            chain(&arrival, Tells::XForwardedFor).expect("read"),
             Some(vec![address("198.51.100.17")])
         );
         assert_eq!(
-            chain(&arrival, ForwardedHeader::Forwarded).expect("read"),
+            chain(&arrival, Tells::Forwarded).expect("read"),
             Some(vec![address("192.0.2.60")])
         );
         assert_eq!(
-            chain(&bare, ForwardedHeader::Forwarded).expect("read"),
+            chain(&bare, Tells::Forwarded).expect("read"),
             None
         );
     }

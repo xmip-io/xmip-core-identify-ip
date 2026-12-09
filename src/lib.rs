@@ -9,15 +9,19 @@
 //! bare address — and this presents the address without its port, passed.
 //!
 //! A load balancer or reverse proxy in front of the node makes the socket
-//! peer the proxy. The identifier takes a list of trusted proxies, as
-//! addresses or prefixes, each with the one header it writes: `Forwarded`
-//! (RFC 7239, the `for` parameter) or `X-Forwarded-For`. Only where the
-//! socket peer is one of them is that proxy's header read off the arrival:
-//! walking the chain from the proxy end, the first address that is not a
-//! trusted proxy is the client. A forwarded header from an untrusted peer,
-//! and the header a trusted proxy does not write, are ignored, because the
-//! client can write either and a proxy passes the one it does not write
-//! untouched.
+//! peer the proxy. The trusted proxies are declared once, in the node's
+//! `[proxy]` (ADR-0078), each by its addresses and the one way it tells
+//! whom a request is for; the node lends them to its process
+//! (`net::front_by`), and the identifier asks how the proxy at a peer
+//! tells (`net::tells`). One that writes the PROXY protocol was read by
+//! the transport as it accepted, and the peer on the arrival is already
+//! the far end. One that writes `Forwarded` (RFC 7239, the `for`
+//! parameter) or `X-Forwarded-For` has that header read off the arrival,
+//! only where the socket peer is that proxy: walking the chain from the
+//! proxy end, the first address that is not a trusted proxy is the client.
+//! A forwarded header from an untrusted peer, and the header a trusted
+//! proxy does not write, are ignored, because the client can write either
+//! and a proxy passes the one it does not write untouched.
 //!
 //! Only a pushed Stream has a peer. A detected or scheduled arrival presents
 //! nothing here however the property reads: nobody connected, and the
@@ -30,13 +34,13 @@
 
 pub mod forwarded;
 
-pub use forwarded::ForwardedHeader;
-
+use std::fmt;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use context::property::PEER_ADDRESS;
 use identify::{IdentifyError, Presented, StreamArrival, TransportIdentifier};
-use net::Network;
+use net::{Front, Tells};
 use xcore::{Arriving, Mechanism};
 
 /// The mechanism this module implements, declared here.
@@ -55,40 +59,56 @@ pub fn mechanism() -> Mechanism {
 }
 
 /// Reads the peer address, through a trusted proxy where there is one.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct IpIdentifier {
-    trusted: Vec<(Network, ForwardedHeader)>,
+    /// The trusted proxies handed in; `None`, the ones the node lends its
+    /// process.
+    front: Option<Arc<dyn Front>>,
+}
+
+impl fmt::Debug for IpIdentifier {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let trusting = if self.front.is_some() {
+            "the proxies handed in"
+        } else {
+            "the node's trusted proxies"
+        };
+        formatter
+            .debug_struct("IpIdentifier")
+            .field("trusting", &trusting)
+            .finish()
+    }
 }
 
 impl IpIdentifier {
-    /// Trusts no proxy: the socket peer is always the claim.
+    /// Reads behind the trusted proxies the node declares once and lends
+    /// its process (`net::front_by`); behind none until it does, the socket
+    /// peer then always the claim.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Trust a proxy that writes `header`. That header is read only where
-    /// the socket peer is this proxy, and no other header from it is; the
-    /// client is the first hop from the proxy end that is not trusted.
+    /// Reads behind the trusted proxies `front` declares instead.
     #[must_use]
-    pub fn trusting(mut self, proxy: Network, header: ForwardedHeader) -> Self {
-        self.trusted.push((proxy, header));
-        self
+    pub fn behind(front: Arc<dyn Front>) -> Self {
+        Self { front: Some(front) }
+    }
+
+    /// How the trusted proxy at `address` tells whom a request is for;
+    /// `None` where `address` is no trusted proxy.
+    #[must_use]
+    pub fn tells(&self, address: IpAddr) -> Option<Tells> {
+        match &self.front {
+            Some(front) => front.tells(address),
+            None => net::tells(address),
+        }
     }
 
     /// Whether this address is one of the trusted proxies.
     #[must_use]
     pub fn trusts(&self, address: IpAddr) -> bool {
-        self.header_of(address).is_some()
-    }
-
-    /// The header the trusted proxy at `address` writes, the first entry
-    /// naming it deciding.
-    fn header_of(&self, address: IpAddr) -> Option<ForwardedHeader> {
-        self.trusted
-            .iter()
-            .find(|(proxy, _)| proxy.contains(address))
-            .map(|(_, header)| *header)
+        self.tells(address).is_some()
     }
 }
 
@@ -107,14 +127,14 @@ impl TransportIdentifier for IpIdentifier {
         };
         let peer = net::address::parse(peer)?;
 
-        if let Some(header) = self.header_of(peer)
-            && let Some(chain) = forwarded::chain(arrival, header)?
+        if let Some(tells) = self.tells(peer)
+            && let Some(chain) = forwarded::chain(arrival, tells)?
             && let Some(client) = forwarded::client(&chain, |hop| self.trusts(hop))
         {
             return Ok(Some(
                 Presented::passed(self.mechanism(), client.to_string())
                     .with_evidence(PEER_ADDRESS, peer.to_string())
-                    .with_evidence("ip.forwarded-by", header.name()),
+                    .with_evidence("ip.forwarded-by", tells.word()),
             ));
         }
 
@@ -125,6 +145,7 @@ impl TransportIdentifier for IpIdentifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use net::Network;
 
     fn facts(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs
@@ -133,16 +154,80 @@ mod tests {
             .collect()
     }
 
+    /// Trusted proxies as a node declares them: each where it connects
+    /// from and how it tells.
+    struct Proxies(Vec<(Network, Tells)>);
+
+    impl Front for Proxies {
+        fn front(
+            &self,
+            _stream: &mut std::net::TcpStream,
+            peer: std::net::SocketAddr,
+        ) -> Result<std::net::SocketAddr, net::NetError> {
+            Ok(peer)
+        }
+
+        fn tells(&self, address: IpAddr) -> Option<Tells> {
+            self.0
+                .iter()
+                .find(|(proxy, _)| proxy.contains(address))
+                .map(|(_, tells)| *tells)
+        }
+    }
+
+    fn proxies(declared: &[(&str, Tells)]) -> Arc<Proxies> {
+        Arc::new(Proxies(
+            declared
+                .iter()
+                .map(|(network, tells)| (Network::parse(network).expect("a network"), *tells))
+                .collect(),
+        ))
+    }
+
     fn behind_proxies() -> IpIdentifier {
-        IpIdentifier::new()
-            .trusting(
-                Network::parse("10.0.0.0/8").expect("a prefix"),
-                ForwardedHeader::Forwarded,
-            )
-            .trusting(
-                Network::parse("2001:db8::1").expect("an address"),
-                ForwardedHeader::XForwardedFor,
-            )
+        IpIdentifier::behind(proxies(&[
+            ("10.0.0.0/8", Tells::Forwarded),
+            ("2001:db8::1", Tells::XForwardedFor),
+            ("172.16.0.0/12", Tells::ProxyProtocol),
+        ]))
+    }
+
+    #[test]
+    fn a_proxy_telling_by_the_proxy_protocol_has_no_header_read() {
+        // The transport read the PROXY protocol as it accepted: the peer on
+        // the arrival is the far end, and a header the client wrote is text.
+        let facts = facts(&[
+            ("peer.address", "172.16.0.9:443"),
+            ("http.header.forwarded", "for=192.0.2.1"),
+            ("http.header.x-forwarded-for", "192.0.2.1"),
+        ]);
+        let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
+
+        let claim = behind_proxies()
+            .identify(&arrival)
+            .expect("read")
+            .expect("a claim");
+
+        assert_eq!(claim.value, "172.16.0.9");
+        assert!(claim.evidence.is_empty());
+    }
+
+    #[test]
+    fn the_trusted_proxies_are_the_ones_the_node_lends_its_process() {
+        let facts = facts(&[
+            ("peer.address", "198.18.0.1:443"),
+            ("http.header.forwarded", "for=198.51.100.99"),
+        ]);
+        let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
+        let identifier = IpIdentifier::new();
+        let before = identifier.identify(&arrival).expect("read");
+
+        net::front_by(Some(proxies(&[("198.18.0.1", Tells::Forwarded)])));
+        let lent = identifier.identify(&arrival).expect("read");
+        net::front_by(None);
+
+        assert_eq!(before.expect("a claim").value, "198.18.0.1");
+        assert_eq!(lent.expect("a claim").value, "198.51.100.99");
     }
 
     #[test]

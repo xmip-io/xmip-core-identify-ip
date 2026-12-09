@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository = "https://github.com/xmip-io/xmip-core-identify-ip"
-description = "Identify by ip: the peer address, read behind a trusted proxy from the one header that proxy writes; a transport-layer claim, passed. A xmip-core-identify technology."
+description = "Identify by ip: the peer address, read behind the trusted proxies the node declares once, from the one header each writes; a transport-layer claim, passed. A xmip-core-identify technology."
 publish.workspace = true
 
 [lib]
@@ -18,7 +18,8 @@ identify = { workspace = true }
 # The names the transport writes on the arrival (context::property).
 context = { workspace = true }
 xcore = { workspace = true }
-# The peer's address and the network a trusted proxy is written as.
+# The peer's address, and the trusted proxies the node lends its process
+# (net::tells, ADR-0078).
 net = { workspace = true }
 
 [lints]
