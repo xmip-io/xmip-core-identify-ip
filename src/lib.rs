@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+// A Party's bytes and text are read here: every offset, length and index is
+// checked and refused when it does not fit, never wrapped or a panic.
+#![warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 //! Identify by ip: the peer address is the claim.
 //!
@@ -114,7 +117,7 @@ impl IpIdentifier {
 
 impl TransportIdentifier for IpIdentifier {
     fn mechanism(&self) -> Mechanism {
-        crate::mechanism()
+        mechanism()
     }
 
     fn identify(&self, arrival: &StreamArrival<'_>) -> Result<Option<Presented>, IdentifyError> {
@@ -179,7 +182,12 @@ mod tests {
         Arc::new(Proxies(
             declared
                 .iter()
-                .map(|(network, tells)| (Network::parse(network).expect("a network"), *tells))
+                .map(|(network, tells)| {
+                    (
+                        Network::parse(network).expect("the network should parse"),
+                        *tells,
+                    )
+                })
                 .collect(),
         ))
     }
@@ -205,8 +213,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "172.16.0.9");
         assert!(
@@ -223,14 +231,19 @@ mod tests {
         ]);
         let arrival = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &facts);
         let identifier = IpIdentifier::new();
-        let before = identifier.identify(&arrival).expect("read");
+        let before = identifier
+            .identify(&arrival)
+            .expect("the arrival should be read");
 
         net::front_by(Some(proxies(&[("198.18.0.1", Tells::Forwarded)])));
-        let lent = identifier.identify(&arrival).expect("read");
+        let lent = identifier
+            .identify(&arrival)
+            .expect("the arrival should be read");
         net::front_by(None);
 
-        assert_eq!(before.expect("a claim").value, "198.18.0.1");
-        assert_eq!(lent.expect("a claim").value, "198.51.100.99");
+        let claim = |read: Option<Presented>| read.expect("the arrival should carry a claim");
+        assert_eq!(claim(before).value, "198.18.0.1");
+        assert_eq!(claim(lent).value, "198.51.100.99");
     }
 
     #[test]
@@ -246,11 +259,11 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "x-forwarded-for");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("x-forwarded-for"));
 
         // And the other way round: a proxy that writes Forwarded does not
         // make an X-Forwarded-For the client wrote the claim.
@@ -263,11 +276,11 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "forwarded");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("forwarded"));
 
         // Only the header it does not write: the peer itself is the claim.
         let alone = facts(&[
@@ -278,8 +291,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "10.1.2.3");
     }
@@ -291,8 +304,8 @@ mod tests {
 
         let claim = IpIdentifier::new()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "192.0.2.10");
         assert_eq!(claim.mechanism.name(), "ip");
@@ -309,8 +322,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
         assert_eq!(
@@ -330,8 +343,8 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "203.0.113.9");
     }
@@ -351,11 +364,11 @@ mod tests {
 
         let claim = behind_proxies()
             .identify(&arrival)
-            .expect("read")
-            .expect("a claim");
+            .expect("the arrival should be read")
+            .expect("the arrival should carry a claim");
 
         assert_eq!(claim.value, "198.51.100.17");
-        assert_eq!(claim.evidence[1].1, "x-forwarded-for");
+        assert_eq!(claim.evidence("ip.forwarded-by"), Some("x-forwarded-for"));
     }
 
     #[test]
@@ -365,7 +378,7 @@ mod tests {
         assert!(
             IpIdentifier::new()
                 .identify(&arrival)
-                .expect("read")
+                .expect("the arrival should be read")
                 .is_none()
         );
     }
@@ -377,7 +390,7 @@ mod tests {
 
         let failure = IpIdentifier::new()
             .identify(&arrival)
-            .expect_err("not an address");
+            .expect_err("a peer that is not an address should be refused");
 
         assert_eq!(
             failure.to_string(),
@@ -394,7 +407,7 @@ mod tests {
         assert!(
             IpIdentifier::new()
                 .identify(&arrival)
-                .expect("read")
+                .expect("the arrival should be read")
                 .is_none()
         );
     }

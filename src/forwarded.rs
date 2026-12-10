@@ -97,6 +97,11 @@ pub fn x_forwarded_for(value: &str) -> Result<Vec<IpAddr>, IdentifyError> {
         .collect()
 }
 
+#[expect(
+    clippy::map_err_ignore,
+    reason = "the address parser's refusal quotes the hop, which this refusal quotes beside \
+              the header that named it"
+)]
 fn hop_address(hop: &str, header: &str) -> Result<IpAddr, IdentifyError> {
     net::address::parse(hop).map_err(|_| {
         IdentifyError::new(format!(
@@ -111,7 +116,7 @@ mod tests {
     use xcore::Arriving;
 
     fn address(text: &str) -> IpAddr {
-        text.parse().expect("an address")
+        text.parse().expect("the text should be an address")
     }
 
     #[test]
@@ -119,7 +124,7 @@ mod tests {
         let chain = forwarded_for(
             "for=192.0.2.60;proto=http;by=203.0.113.43, FOR=\"[2001:db8:cafe::17]:4711\"",
         )
-        .expect("read");
+        .expect("the header should be read");
 
         assert_eq!(
             chain,
@@ -129,7 +134,8 @@ mod tests {
 
     #[test]
     fn an_obfuscated_hop_cannot_name_a_client() {
-        let failure = forwarded_for("for=_hidden, for=192.0.2.60").expect_err("not an address");
+        let failure = forwarded_for("for=_hidden, for=192.0.2.60")
+            .expect_err("an obfuscated hop should be refused");
 
         assert_eq!(
             failure.to_string(),
@@ -150,14 +156,17 @@ mod tests {
         let bare = StreamArrival::new(Arriving::Pushed, "https://xmip/in", &[]);
 
         assert_eq!(
-            chain(&arrival, Tells::XForwardedFor).expect("read"),
+            chain(&arrival, Tells::XForwardedFor).expect("the header should be read"),
             Some(vec![address("198.51.100.17")])
         );
         assert_eq!(
-            chain(&arrival, Tells::Forwarded).expect("read"),
+            chain(&arrival, Tells::Forwarded).expect("the header should be read"),
             Some(vec![address("192.0.2.60")])
         );
-        assert_eq!(chain(&bare, Tells::Forwarded).expect("read"), None);
+        assert_eq!(
+            chain(&bare, Tells::Forwarded).expect("the header should be read"),
+            None
+        );
     }
 
     #[test]
@@ -166,7 +175,8 @@ mod tests {
         let ours = |hop: IpAddr| hop.to_string().starts_with("10.");
 
         assert_eq!(client(&chain, ours), Some(address("1.2.3.4")));
-        assert_eq!(client(&chain[1..], ours), Some(address("10.0.0.1")));
+        let behind = chain.get(1..).expect("the chain should have a second hop");
+        assert_eq!(client(behind, ours), Some(address("10.0.0.1")));
         assert_eq!(client(&[], ours), None);
     }
 }
