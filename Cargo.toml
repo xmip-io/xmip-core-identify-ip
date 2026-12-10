@@ -19,7 +19,7 @@ identify = { workspace = true }
 context = { workspace = true }
 xcore = { workspace = true }
 # The peer's address, and the trusted proxies the node lends its process
-# (net::tells, ADR-0078).
+# (net::tells, ADR-0079).
 net = { workspace = true }
 
 [lints]

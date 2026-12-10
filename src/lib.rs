@@ -10,7 +10,7 @@
 //!
 //! A load balancer or reverse proxy in front of the node makes the socket
 //! peer the proxy. The trusted proxies are declared once, in the node's
-//! `[proxy]` (ADR-0078), each by its addresses and the one way it tells
+//! `[proxy]` (ADR-0079), each by its addresses and the one way it tells
 //! whom a request is for; the node lends them to its process
 //! (`net::front_by`), and the identifier asks how the proxy at a peer
 //! tells (`net::tells`). One that writes the PROXY protocol was read by
